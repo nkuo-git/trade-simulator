@@ -1,10 +1,13 @@
-# AGENTS.md — 小小操盤手（trade-simulator）交接文件
+# AGENTS.md — 小小操盤手（trade-simulator）
 
-給接手這個專案的人或 AI 助手看的。最後更新：2026-12-21。
+給接手維護這個專案的人或 AI 助手（目前是 OpenAI Codex）看的。2026-12 起專案從 Claude 移交給 Codex 維護，
+這份文件和 repo 本身就是全部的交接資料，不需要再查其他地方。最後更新：2026-12-22。
+
+延伸閱讀：`docs/HISTORY.md`（決策時間線與原因）、`docs/design/`（logo 方案圖、第一版截圖）。
 
 ## 專案是什麼
 
-給 Nick 的兩個孩子（2026 年時國一、國三）用的模擬股票交易遊戲，介面全繁體中文，台股＋美股。
+給 Nick 家裡的國中生孩子用的模擬股票交易遊戲，介面全繁體中文，台股＋美股。
 Nick 要求「全部都做」：虛擬資金、歷史快轉挑戰、新聞事件卡、分階段課程解鎖、交易理由必填與回顧、
 對手是定期定額 0050、排行榜與徽章、家長專區、即時（延遲）報價模式、Android App、家長／小孩分手機同步、Email 登入。
 
@@ -80,6 +83,25 @@ android/             純 Java 的 WebView 外殼，載入上面的網站網址
 - `e2e.yml`（只能手動觸發）：在 ubuntu-24.04 上用 Playwright 1.56.1 對**正式網站和正式 Firebase** 跑家長建家庭→加孩子 Email→孩子登入→同步的流程。會在 Firestore 留下 `e2e-*` 測試使用者和測試家庭（規則禁止刪除）。Ubuntu 26.04 Playwright 還不支援，不要改成 ubuntu-latest。
 - `check-firebase.yml`（只能手動觸發）：用 REST GET 讀不存在的文件，確認 Firestore 連得上、規則有效，不寫入任何資料。
 
+## Codex 環境
+
+- 本專案沒有相依套件要安裝：網站是純靜態檔，`scripts/fetch_data.py` 只用 Python 標準函式庫。雲端環境的 setup script 可以留空。
+- Android 建置需要 JDK 17 和 Gradle 8.7（AGP 8.5.2，compileSdk 34）。一般不需要在 Codex 裡建 APK：開 PR 後 GitHub Actions 的 `android.yml` 會建置，看它綠燈就代表能編譯。
+- Codex 雲端環境預設在 agent 階段**不能上網**。要抓行情或測 Firebase，需在環境設定的 Network access 允許以下網域（只需 GET）：
+  `query1.finance.yahoo.com`、`query2.finance.yahoo.com`、`mis.twse.com.tw`、`firestore.googleapis.com`、`www.gstatic.com`、`nkuo-git.github.io`；
+  要在環境裡建 APK 另外需要 `services.gradle.org`、`dl.google.com`、`maven.google.com`、`repo1.maven.org`、`plugins.gradle.org`。
+  沒開也沒關係：改網頁時用 repo 裡已 commit 的 `data/history/*.json` 加 `python3 -m http.server` 就能在本機測。
+- 沒有任何需要放進 Codex 的 secret 或環境變數。
+- 修改前後可做的快速檢查：`python3 -m py_compile scripts/fetch_data.py`、`node --check js/app.js`（ES module 語法檢查）、用瀏覽器開本機伺服器實際點一遍。
+
+## Code Review Rules
+
+- 使用者介面文字一律繁體中文，給國中生看得懂；顏色紅漲綠跌。
+- 不要加入需要密碼的一般登入（家長密碼除外）、不要讓 Android 更新跳到外部瀏覽器。
+- 改 `firestore.rules` 時提醒：repo 裡的規則不會自動生效，要 Nick 到 Firebase 主控台貼上。
+- 改 Android 外殼時確認 `versionCode` 仍來自 `GITHUB_RUN_NUMBER`、簽章仍用 `android/release.keystore`，否則使用者無法覆蓋安裝。
+- 不要 commit `data/live.json`；`data/history/` 只由排程 bot 更新。
+
 ## 外部服務
 
 | 服務 | 用途 |
@@ -123,8 +145,7 @@ android/             純 Java 的 WebView 外殼，載入上面的網站網址
 - **Firestore 規則沒有身分驗證**：任何人只要猜到家庭代碼（6 碼）或知道某人的 Email，就能讀寫那份資料。對自家小孩用可接受，不適合公開給陌生人。
 - **規則禁止刪除**，所以 e2e 測試留下的資料（測試家庭 `SX733P`、`AJJCLW`，`e2e-` 開頭的使用者）只能從 Firebase 主控台手動刪。
 - **keystore 和密碼在公開 repo**：理論上別人可以簽出能覆蓋安裝的 APK。不過 App 只從這個 repo 的 Releases 下載更新。
-- 雲端開發環境（Claude 的沙盒）連不到 Yahoo、證交所、github.io，無法在沙盒裡抓真實行情或打開正式網站；要測正式網站就用 `e2e.yml`。
-- 沙盒裡 `gh` 只能用 REST（`gh api`），GraphQL 被擋。
+- 雲端開發環境如果沒開網路或沒把下面「Codex 環境」列的網域加進允許清單，就抓不到真實行情、也打不開正式網站；要測正式網站最可靠的是跑 `e2e.yml`。
 - `sw.js` 快取名稱固定為 `kidtrader-v1`；因為是先網路後快取，一般不影響更新。
 - Firebase JS SDK 從 CDN 載入，CDN 掛掉時同步會失效（單機玩不受影響）。
 - 未登入（「先不連線」）時進度只在那台裝置，換裝置要用家長專區的匯出／匯入。
@@ -133,7 +154,7 @@ android/             純 Java 的 WebView 外殼，載入上面的網站網址
 
 目前沒有開著的 PR 或未完成的需求。可以考慮的事：
 - 清掉 Firestore 裡的 e2e 測試資料（需要 Nick 在主控台操作）。
-- 刪除已經 squash 合併過的舊分支 `claude/project-thread-2t694b`（PR #2、#3）、`claude/project-thread-raebzx`（PR #1）。
+- 刪除已經 squash 合併過的舊分支 `claude/project-thread-2t694b`（PR #2、#3）、`claude/project-thread-raebzx`（PR #1），以及交接 PR #4 合併後的 `claude/project-thread-pq9klb`。
 - 如果要更穩：考慮 Firebase Auth（Email 連結登入）並收緊規則；把 keystore 移到 repository secret。
 - 若需要更準時的報價更新，改用外部排程觸發 `workflow_dispatch`。
 
@@ -148,10 +169,11 @@ android/             純 Java 的 WebView 外殼，載入上面的網站網址
 - 對象是國中生：文字、說明、課程要小孩看得懂。
 - 外部操作（Firebase 主控台建資料庫、貼規則）需要 Nick 自己做時，給完整可貼上的內容與步驟。
 
-## 不在 repo 裡的東西
+## 不在 repo 裡的東西（只有 Nick 能存取）
 
 - Firebase 專案本身：Firestore 資料、實際生效的安全規則（repo 的 `firestore.rules` 是副本，改了要手動貼到主控台）、主控台帳號。
 - GitHub 設定：Pages 來源＝GitHub Actions、Actions 權限、已發布的 Releases／APK（目前有 android-1、3、4、5、7、8，最新是 android-8）。
 - 部署產物裡的 `data/live.json`。
-- 早期設計素材：logo 四個方案的預覽圖、套用後的截圖、第一版的預覽圖和原始碼壓縮檔，存在 Claude 專案的共用檔案區（`kids-trader/`），沒有放進 repo。
-- 對話紀錄與決策過程（在 Claude 專案的討論串裡）。
+- 過去在 Claude 上的對話紀錄（重要決定和原因已整理進 `docs/HISTORY.md` 和本文件，不需要原始紀錄）。
+
+設計素材已經搬進 `docs/design/`；第一版原始碼壓縮檔和 repo 第一個 commit（e5f986c）內容相同，所以沒有另外放。
